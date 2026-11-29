@@ -1,0 +1,85 @@
+group 'io.carius.lars.ar_flutter_plugin'
+version '1.0-SNAPSHOT'
+
+buildscript {
+    ext.kotlin_version = '1.9.22'
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.2.2'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+    }
+}
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        
+    }
+}
+
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace "io.carius.lars.ar_flutter_plugin"
+    compileSdkVersion 34
+
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+
+    defaultConfig {
+        minSdkVersion 24
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+dependencies {
+    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlin_version"
+
+    // ARCore
+    implementation "com.google.ar:core:1.44.0"
+
+    // ✅ Sceneform from JitPack — has RenderableSource in assets package
+    // This is the gorisse fork which is actively maintained and on JitPack
+    implementation 'com.gorisse.thomas.sceneform:sceneform:1.21.0'
+
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+}
+
+afterEvaluate {
+    def containsEmbeddingDependencies = false
+    for (def configuration : configurations.all) {
+        for (def dependency : configuration.dependencies) {
+            if (dependency.group == 'io.flutter' &&
+                    dependency.name.startsWith('flutter_embedding') &&
+                    dependency.isTransitive()) {
+                containsEmbeddingDependencies = true
+                break
+            }
+        }
+    }
+    if (!containsEmbeddingDependencies) {
+        android {
+            dependencies {
+                def lifecycle_version = "2.8.3"
+                compileOnly "androidx.lifecycle:lifecycle-runtime:$lifecycle_version"
+                compileOnly "androidx.lifecycle:lifecycle-common:$lifecycle_version"
+                compileOnly "androidx.lifecycle:lifecycle-common-java8:$lifecycle_version"
+            }
+        }
+    }
+}

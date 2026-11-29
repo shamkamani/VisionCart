@@ -1,0 +1,229 @@
+package io.carius.lars.ar_flutter_plugin
+
+import android.content.Context
+import com.google.ar.sceneform.Node
+import com.google.ar.sceneform.math.Vector3
+import com.google.ar.sceneform.math.Quaternion
+
+import java.util.concurrent.CompletableFuture
+import android.net.Uri
+import com.google.ar.sceneform.rendering.*
+import com.google.ar.sceneform.ux.*
+
+import io.carius.lars.ar_flutter_plugin.Serialization.*
+
+import io.flutter.plugin.common.MethodChannel
+
+
+// Responsible for creating Renderables and Nodes
+class ArModelBuilder {
+
+    // Creates feature point node
+    fun makeFeaturePointNode(context: Context, xPos: Float, yPos: Float, zPos: Float): Node {
+        val featurePoint = Node()
+        var cubeRenderable: ModelRenderable? = null
+        MaterialFactory.makeOpaqueWithColor(context, Color(android.graphics.Color.YELLOW))
+            .thenAccept { material ->
+                val vector3 = Vector3(0.01f, 0.01f, 0.01f)
+                cubeRenderable = ShapeFactory.makeCube(vector3, Vector3(xPos, yPos, zPos), material)
+                cubeRenderable?.isShadowCaster = false
+                cubeRenderable?.isShadowReceiver = false
+            }
+        featurePoint.renderable = cubeRenderable
+        return featurePoint
+    }
+
+    fun makeWorldOriginNode(context: Context): Node {
+        val axisSize = 0.1f
+        val axisRadius = 0.005f
+
+        val rootNode = Node()
+        val xNode = Node()
+        val yNode = Node()
+        val zNode = Node()
+
+        rootNode.addChild(xNode)
+        rootNode.addChild(yNode)
+        rootNode.addChild(zNode)
+
+        xNode.worldPosition = Vector3(axisSize / 2, 0f, 0f)
+        xNode.worldRotation = Quaternion.axisAngle(Vector3(0f, 0f, 1f), 90f)
+        yNode.worldPosition = Vector3(0f, axisSize / 2, 0f)
+        zNode.worldPosition = Vector3(0f, 0f, axisSize / 2)
+        zNode.worldRotation = Quaternion.axisAngle(Vector3(1f, 0f, 0f), 90f)
+
+        MaterialFactory.makeOpaqueWithColor(context, Color(255f, 0f, 0f))
+            .thenAccept { redMat ->
+                xNode.renderable = ShapeFactory.makeCylinder(axisRadius, axisSize, Vector3.zero(), redMat)
+            }
+        MaterialFactory.makeOpaqueWithColor(context, Color(0f, 255f, 0f))
+            .thenAccept { greenMat ->
+                yNode.renderable = ShapeFactory.makeCylinder(axisRadius, axisSize, Vector3.zero(), greenMat)
+            }
+        MaterialFactory.makeOpaqueWithColor(context, Color(0f, 0f, 255f))
+            .thenAccept { blueMat ->
+                zNode.renderable = ShapeFactory.makeCylinder(axisRadius, axisSize, Vector3.zero(), blueMat)
+            }
+
+        return rootNode
+    }
+
+    fun makeNodeFromGltf(
+        context: Context,
+        transformationSystem: TransformationSystem,
+        objectManagerChannel: MethodChannel,
+        enablePans: Boolean,
+        enableRotation: Boolean,
+        name: String,
+        modelPath: String,
+        transformation: ArrayList<Double>
+    ): CompletableFuture<CustomTransformableNode> {
+        val completableFutureNode: CompletableFuture<CustomTransformableNode> = CompletableFuture()
+        val gltfNode = CustomTransformableNode(transformationSystem, objectManagerChannel, enablePans, enableRotation)
+
+        // ✅ FIX: RenderableSource removed in gorisse fork — use direct URI source
+        ModelRenderable.builder()
+            .setSource(context, Uri.parse(modelPath))
+            .setIsFilamentGltf(true)
+            .build()
+            .thenAccept { renderable: ModelRenderable ->
+                gltfNode.renderable = renderable
+                gltfNode.name = name
+                val transform = deserializeMatrix4(transformation)
+                gltfNode.worldScale = transform.first
+                gltfNode.worldPosition = transform.second
+                gltfNode.worldRotation = transform.third
+                completableFutureNode.complete(gltfNode)
+            }
+            .exceptionally { throwable: Throwable ->
+                completableFutureNode.completeExceptionally(throwable)
+                null
+            }
+
+        return completableFutureNode
+    }
+
+    fun makeNodeFromGlb(
+        context: Context,
+        transformationSystem: TransformationSystem,
+        objectManagerChannel: MethodChannel,
+        enablePans: Boolean,
+        enableRotation: Boolean,
+        name: String,
+        modelPath: String,
+        transformation: ArrayList<Double>
+    ): CompletableFuture<CustomTransformableNode> {
+        val completableFutureNode: CompletableFuture<CustomTransformableNode> = CompletableFuture()
+        val gltfNode = CustomTransformableNode(transformationSystem, objectManagerChannel, enablePans, enableRotation)
+
+        // ✅ FIX: RenderableSource removed in gorisse fork — use direct URI source
+        ModelRenderable.builder()
+            .setSource(context, Uri.parse(modelPath))
+            .setIsFilamentGltf(true)
+            .build()
+            .thenAccept { renderable: ModelRenderable ->
+                gltfNode.renderable = renderable
+                gltfNode.name = name
+                val transform = deserializeMatrix4(transformation)
+                gltfNode.worldScale = transform.first
+                gltfNode.worldPosition = transform.second
+                gltfNode.worldRotation = transform.third
+                completableFutureNode.complete(gltfNode)
+            }
+            .exceptionally { throwable: Throwable ->
+                completableFutureNode.completeExceptionally(throwable)
+                null
+            }
+
+        return completableFutureNode
+    }
+}
+
+class CustomTransformableNode(
+    transformationSystem: TransformationSystem,
+    objectManagerChannel: MethodChannel,
+    enablePans: Boolean,
+    enableRotation: Boolean
+) : TransformableNode(transformationSystem) {
+
+    private lateinit var customTranslationController: CustomTranslationController
+    private lateinit var customRotationController: CustomRotationController
+
+    init {
+        translationController.isEnabled = false
+        rotationController.isEnabled = false
+        scaleController.isEnabled = false
+        removeTransformationController(translationController)
+        removeTransformationController(rotationController)
+        removeTransformationController(scaleController)
+
+        if (enablePans) {
+            customTranslationController = CustomTranslationController(
+                this,
+                transformationSystem.dragRecognizer,
+                objectManagerChannel
+            )
+            addTransformationController(customTranslationController)
+        }
+        if (enableRotation) {
+            customRotationController = CustomRotationController(
+                this,
+                transformationSystem.twistRecognizer,
+                objectManagerChannel
+            )
+            addTransformationController(customRotationController)
+        }
+    }
+}
+
+class CustomTranslationController(
+    transformableNode: BaseTransformableNode,
+    gestureRecognizer: DragGestureRecognizer,
+    objectManagerChannel: MethodChannel
+) : TranslationController(transformableNode, gestureRecognizer) {
+
+    val platformChannel: MethodChannel = objectManagerChannel
+
+    override fun canStartTransformation(gesture: DragGesture): Boolean {
+        platformChannel.invokeMethod("onPanStart", transformableNode.name)
+        super.canStartTransformation(gesture)
+        return transformableNode.isSelected
+    }
+
+    override fun onContinueTransformation(gesture: DragGesture) {
+        platformChannel.invokeMethod("onPanChange", transformableNode.name)
+        super.onContinueTransformation(gesture)
+    }
+
+    override fun onEndTransformation(gesture: DragGesture) {
+        val serializedLocalTransformation = serializeLocalTransformation(transformableNode)
+        platformChannel.invokeMethod("onPanEnd", serializedLocalTransformation)
+        super.onEndTransformation(gesture)
+    }
+}
+
+class CustomRotationController(
+    transformableNode: BaseTransformableNode,
+    gestureRecognizer: TwistGestureRecognizer,
+    objectManagerChannel: MethodChannel
+) : RotationController(transformableNode, gestureRecognizer) {
+
+    val platformChannel: MethodChannel = objectManagerChannel
+
+    override fun canStartTransformation(gesture: TwistGesture): Boolean {
+        platformChannel.invokeMethod("onRotationStart", transformableNode.name)
+        super.canStartTransformation(gesture)
+        return transformableNode.isSelected
+    }
+
+    override fun onContinueTransformation(gesture: TwistGesture) {
+        platformChannel.invokeMethod("onRotationChange", transformableNode.name)
+        super.onContinueTransformation(gesture)
+    }
+
+    override fun onEndTransformation(gesture: TwistGesture) {
+        val serializedLocalTransformation = serializeLocalTransformation(transformableNode)
+        platformChannel.invokeMethod("onRotationEnd", serializedLocalTransformation)
+        super.onEndTransformation(gesture)
+    }
+}
